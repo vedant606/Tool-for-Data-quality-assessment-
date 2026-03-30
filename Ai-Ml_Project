@@ -1,0 +1,239 @@
+import React, { useState } from 'react';
+import { Upload, FileText, BarChart3, AlertCircle } from 'lucide-react';
+export default function DataProfiler() {
+const [data, setData] = useState(null);
+const [profile, setProfile] = useState(null);
+const [error, setError] = useState('');
+const parseCSV = (text) => {
+const lines = text.trim().split('\n');
+const headers = lines[0].split(',').map(h => h.trim());
+const rows = lines.slice(1).map(line => {
+const values = line.split(',').map(v => v.trim());
+return headers.reduce((obj, header, i) => {
+obj[header] = values[i];
+return obj;
+}, {});
+});
+return { headers, rows };
+};
+const detectType = (values) => {
+const nonEmpty = values.filter(v => v !== '' && v != null);
+if (nonEmpty.length === 0) return 'empty';
+const numericCount = nonEmpty.filter(v => !isNaN(v) && v !== '').length;
+if (numericCount / nonEmpty.length > 0.8) return 'numeric';
+const datePattern = /^\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4}$/;
+const dateCount = nonEmpty.filter(v => datePattern.test(v)).length;
+if (dateCount / nonEmpty.length > 0.8) return 'date';
+return 'text';
+};
+const profileColumn = (column, values) => {
+const nonEmpty = values.filter(v => v !== '' && v != null);
+const type = detectType(values);
+const profile = {
+name: column,
+type,
+count: values.length,
+missing: values.length - nonEmpty.length,
+unique: new Set(nonEmpty).size,
+missingPct: ((values.length - nonEmpty.length) / values.length *
+100).toFixed(1)
+};
+if (type === 'numeric') {
+const nums = nonEmpty.map(v => parseFloat(v)).filter(n => !isNaN(n));
+if (nums.length > 0) {
+nums.sort((a, b) => a - b);
+profile.min = Math.min(...nums).toFixed(2);
+profile.max = Math.max(...nums).toFixed(2);
+profile.mean = (nums.reduce((a, b) => a + b, 0) /
+nums.length).toFixed(2);
+profile.median = nums[Math.floor(nums.length / 2)].toFixed(2);
+}
+} else if (type === 'text') {
+const freq = {};
+nonEmpty.forEach(v => freq[v] = (freq[v] || 0) + 1);
+const sorted = Object.entries(freq).sort((a, b) => b[1] - a[1]);
+profile.topValues = sorted.slice(0, 5);
+}
+return profile;
+};
+const handleFileUpload = async (e) => {
+const file = e.target.files[0];
+if (!file) return;
+setError('');
+setProfile(null);
+try {
+const text = await file.text();
+const { headers, rows } = parseCSV(text);
+setData({ headers, rows });
+const columnProfiles = headers.map(header => {
+const values = rows.map(row => row[header]);
+return profileColumn(header, values);
+});
+setProfile({
+fileName: file.name,
+rowCount: rows.length,
+columnCount: headers.length,
+columns: columnProfiles
+});
+} catch (err) {
+setError('Error parsing file. Please ensure it\'s a valid CSV.');
+}
+};
+return (
+<div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100
+p-6">
+<div className="max-w-6xl mx-auto">
+<div className="bg-white rounded-lg shadow-lg p-8">
+<div className="flex items-center gap-3 mb-6">
+<BarChart3 className="w-8 h-8 text-indigo-600" />
+<h1 className="text-3xl font-bold text-gray-800">Data Profiler</h1>
+</div>
+<div className="mb-8">
+<label className="flex flex-col items-center justify-center w-full
+h-32 border-2 border-dashed border-indigo-300 rounded-lg cursor-pointer bg-
+indigo-50 hover:bg-indigo-100 transition">
+<div className="flex flex-col items-center justify-center pt-5
+pb-6">
+<Upload className="w-10 h-10 text-indigo-500 mb-2" />
+<p className="text-sm text-gray-600">
+<span className="font-semibold">Click to upload</span> or drag
+and drop
+</p>
+</div>
+<input
+type="file"
+className="hidden"
+accept=".csv"
+onChange={handleFileUpload}
+<p className="text-xs text-gray-500 mt-1">CSV files only</p>
+/>
+</label>
+</div>
+{error && (
+<div className="flex items-center gap-2 p-4 mb-6 bg-red-50 border
+border-red-200 rounded-lg">
+<AlertCircle className="w-5 h-5 text-red-500" />
+<p className="text-red-700">{error}</p>
+</div>
+)}
+{profile && (
+<div className="space-y-6">
+<div className="bg-indigo-50 rounded-lg p-6">
+<div className="flex items-center gap-2 mb-4">
+<FileText className="w-6 h-6 text-indigo-600" />
+<h2 className="text-xl font-semibold text-gray-800">Dataset
+Overview</h2>
+</div>
+<div className="grid grid-cols-3 gap-4">
+<div className="bg-white rounded p-4">
+<p className="text-sm text-gray-600">File Name</p>
+<p className="text-lg font-semibold text-
+gray-800">{profile.fileName}</p>
+</div>
+<div className="bg-white rounded p-4">
+<p className="text-sm text-gray-600">Total Rows</p>
+<p className="text-lg font-semibold text-
+gray-800">{profile.rowCount.toLocaleString()}</p>
+</div>
+<div className="bg-white rounded p-4">
+<p className="text-sm text-gray-600">Total Columns</p>
+<p className="text-lg font-semibold text-
+gray-800">{profile.columnCount}</p>
+</div>
+</div>
+</div>
+<div>
+<h2 className="text-xl font-semibold text-gray-800 mb-4">Column
+Profiles</h2>
+<div className="space-y-4">
+{profile.columns.map((col, idx) => (
+<div key={idx} className="bg-gray-50 rounded-lg p-5 border
+border-gray-200">
+<div className="flex items-center justify-between mb-3">
+<h3 className="text-lg font-semibold text-
+gray-800">{col.name}</h3>
+<span className={`px-3 py-1 rounded-full text-sm font-
+medium ${
+col.type === 'numeric' ? 'bg-blue-100 text-blue-700' :
+col.type === 'date' ? 'bg-green-100 text-green-700' :
+col.type === 'text' ? 'bg-purple-100 text-
+purple-700' :
+'bg-gray-100 text-gray-700'
+}`}>
+{col.type}
+</span>
+</div>
+<div className="grid grid-cols-4 gap-4 mb-3">
+<div>
+<p className="text-xs text-gray-600">Count</p>
+<p className="text-sm font-semibold text-
+gray-800">{col.count.toLocaleString()}</p>
+</div>
+<div>
+<p className="text-xs text-gray-600">Missing</p>
+<p className="text-sm font-semibold text-
+gray-800">{col.missing} ({col.missingPct}%)</p>
+</div>
+<div>
+<p className="text-xs text-gray-600">Unique</p>
+<p className="text-sm font-semibold text-
+gray-800">{col.unique.toLocaleString()}</p>
+</div>
+<div>
+<p className="text-xs text-gray-600">Uniqueness</p>
+<p className="text-sm font-semibold text-
+gray-800">{((col.unique / col.count) * 100).toFixed(1)}%</p>
+</div>
+</div>
+{col.type === 'numeric' && col.min !== undefined && (
+<div className="grid grid-cols-4 gap-4 pt-3 border-t
+border-gray-300">
+<div>
+<p className="text-xs text-gray-600">Min</p>
+<p className="text-sm font-semibold text-
+gray-800">{col.min}</p>
+</div>
+<div>
+<p className="text-xs text-gray-600">Max</p>
+<p className="text-sm font-semibold text-
+gray-800">{col.max}</p>
+</div>
+<div>
+<p className="text-xs text-gray-600">Mean</p>
+<p className="text-sm font-semibold text-
+gray-800">{col.mean}</p>
+</div>
+<div>
+<p className="text-xs text-gray-600">Median</p>
+<p className="text-sm font-semibold text-
+gray-800">{col.median}</p>
+</div>
+</div>
+)}
+{col.type === 'text' && col.topValues && (
+<div className="pt-3 border-t border-gray-300">
+<p className="text-xs text-gray-600 mb-2">Top 5
+Values</p>
+<div className="space-y-1">
+{col.topValues.map(([value, count], i) => (
+<div key={i} className="flex justify-between
+items-center text-sm">
+<span className="text-gray-700 truncate
+mr-2">{value}</span>
+<span className="text-gray-600 font-
+medium">{count}</span>
+</div>
+))}
+</div>
+</div>
+)}
+</div>
+))}
+</div>
+</div>
+</div>
+)}
+</div>
+</div>
+</div>
+}
